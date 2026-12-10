@@ -432,9 +432,9 @@ pro ps_kcube, file_struct, sim = sim, fix_sim_input = fix_sim_input, $
 
       ;; calculate integral of window function (use pix_area_rad for FT normalization)
       ;; already cut out negative ky, so multiply by 2
-      if nfiles eq 2 then window_int = 2*[total(variance_cube1)*pix_area_rad/n_vis[0], $
+      if nfiles eq 2 then window_int_k = 2*[total(variance_cube1)*pix_area_rad/n_vis[0], $
         total(variance_cube2)*pix_area_rad/n_vis[1]] $
-      else window_int = 2*total(variance_cube1)*pix_area_rad/n_vis[0]
+      else window_int_k = 2*total(variance_cube1)*pix_area_rad/n_vis[0]
 
       if tag_exist(file_struct, 'beam_savefile') then begin
         beam1 = getvar_savefile(file_struct.beam_savefile[0], 'avg_beam')
@@ -565,9 +565,9 @@ pro ps_kcube, file_struct, sim = sim, fix_sim_input = fix_sim_input, $
 
       ;; calculate integral of window function
       ;; already cut out negative ky, so multiply by 2
-      if nfiles eq 2 then window_int = 2*[total(variance_cube1)/n_vis[0], $
+      if nfiles eq 2 then window_int_k = 2*[total(variance_cube1)/n_vis[0], $
         total(variance_cube2)/n_vis[1]] $
-      else window_int = 2*total(variance_cube1)/n_vis[0]
+      else window_int_k = 2*total(variance_cube1)/n_vis[0]
 
       if tag_exist(file_struct, 'beam_savefile') then begin
         beam1 = getvar_savefile(file_struct.beam_savefile[0], 'avg_beam')
@@ -913,77 +913,61 @@ pro ps_kcube, file_struct, sim = sim, fix_sim_input = fix_sim_input, $
     ;;   see eq 21e from Adam's memo. Also note that delta D is delta z * n_freq
     ;;   note that we can convert both the weights and variance to uvf from kperp,
     ;;   rz and all jacobians will cancel
-    window_int_k = window_int * (z_mpc_delta * n_freq) * (kx_mpc_delta * ky_mpc_delta) * $
+    window_int_k = window_int_k * (z_mpc_delta * n_freq) * (kx_mpc_delta * ky_mpc_delta) * $
       z_mpc_mean^4./((2.*!pi)^2.*file_struct.kpix^4.)
-    print, 'window integral from variances: ' + number_formatter(window_int_k[0], $
+  endif else begin
+    window_int_k = window_int_k * (z_mpc_delta * n_freq) * (2.*!dpi)^2. / $
+      (kx_mpc_delta * ky_mpc_delta)
+  endelse
+
+  print, 'window integral from variances: ' + number_formatter(window_int_k[0], $
+    format='(e10.4)')
+
+  if tag_exist(file_struct, 'beam_savefile') then begin
+    print, 'window integral from beam cube: ' + number_formatter(window_int_beam[0], $
       format='(e10.4)')
-    if tag_exist(file_struct, 'beam_savefile') then begin
-      print, 'window integral from beam cube: ' + number_formatter(window_int_beam[0], $
-        format='(e10.4)')
-    endif
-    if tag_exist(file_struct, 'beam_int') then begin
-      print, 'window integral from obs.primary_beam_sq_area: ' + $
-        number_formatter(window_int_beam_obs[0], format='(e10.4)')
-    endif
-    if tag_exist(file_struct, 'beam_int') then begin
-      window_int = window_int_beam_obs
-    endif
+  endif
+  if tag_exist(file_struct, 'beam_int') then begin
+    print, 'window integral from obs.primary_beam_sq_area: ' + $
+      number_formatter(window_int_beam_obs[0], format='(e10.4)')
+  endif
 
-    wh_not_finite = where(~finite(window_int), count_not_finite)
-    if count_not_finite gt 0 then begin
-      message, 'some window integrals are not finite'
-    endif
+  if tag_exist(file_struct, 'beam_int') then begin
+    window_int = window_int_beam_obs
+  endif
 
-
-    if (n_elements(window_int) eq 0 or min(window_int) eq 0) then begin
+  if n_elements(window_int) eq 0 then begin
+    if ps_options.allow_beam_approx then begin
+      print, 'WARNING: beam integral not in obs structure, using a less good approximation'
+    endif else begin
+      message, 'Beam integral not in obs structure. To use a less good ' + $
+        'approximation instead, set keyword allow_beam_approx=1'
+    endelse
+  endif else begin
+    if min(window_int) eq 0 then begin
       if ps_options.allow_beam_approx then begin
         print, 'WARNING: beam integral in obs structure is zero, using a less good approximation'
+        undefine, window_int
       endif else begin
         message, 'Beam integral in obs structure is zero. To use a less good ' + $
           'approximation instead, set keyword allow_beam_approx=1'
       endelse
-
-      if tag_exist(file_struct, 'beam_savefile') then begin
-        window_int = window_int_beam
-        if min(window_int) eq 0 then print, 'WARNING: beam cube is zero, using a ' + $
-          'less good approximation'
-      endif
     endif
-    if (n_elements(window_int) eq 0 or min(window_int) eq 0) then window_int = window_int_k
-  endif else begin
-
-    window_int_k = window_int * (z_mpc_delta * n_freq) * (2.*!dpi)^2. / $
-      (kx_mpc_delta * ky_mpc_delta)
-    print, 'var_cube multiplier: ', (z_mpc_delta * n_freq) * (2.*!dpi)^2. / $
-      (kx_mpc_delta * ky_mpc_delta)
-    print, 'window integral from variances: ' + number_formatter(window_int_k[0], $
-      format='(e10.4)')
-    if tag_exist(file_struct, 'beam_savefile') then begin
-      print, 'window integral from beam cube: ' + number_formatter(window_int_beam[0], $
-        format='(e10.4)')
-    endif
-    if tag_exist(file_struct, 'beam_int') then begin
-      print, 'window integral from obs.primary_beam_sq_area: ' + $
-        number_formatter(window_int_beam_obs[0], format='(e10.4)')
-    endif
-
-    if tag_exist(file_struct, 'beam_int') then begin
-      window_int = window_int_beam_obs
-      if min(window_int) eq 0 then begin
-        print, 'WARNING: beam integral in obs structure is zero, using a less good approximation'
-      endif
-    endif
-    if (n_elements(window_int) eq 0 or min(window_int) eq 0) and $
-        tag_exist(file_struct, 'beam_savefile') then begin
-      window_int = window_int_beam
-      if min(window_int) eq 0 then begin
-        print, 'WARNING: beam cube is zero, using a less good approximation'
-      endif
-    endif
-    if (n_elements(window_int) eq 0 or min(window_int) eq 0) then window_int = window_int_k
-
   endelse
 
+  if n_elements(window_int) eq 0 then begin
+    if tag_exist(file_struct, 'beam_savefile') then begin
+      window_int = window_int_beam
+      if min(window_int) eq 0 then print, 'WARNING: beam cube is zero, using a ' + $
+        'less good approximation'
+    endif
+  endif
+  if (n_elements(window_int) eq 0 or min(window_int) eq 0) then window_int = window_int_k
+
+  wh_not_finite = where(~finite(window_int), count_not_finite)
+  if count_not_finite gt 0 then begin
+    message, 'some window integrals are not finite'
+  endif
 
   ;; get sigma^2 into Jy^2
   sigma2_cube1 = sigma2_cube1 * rebin(reform(vis_sigma, 1, 1, n_freq), n_kx, n_ky, n_freq)^2.
@@ -1001,7 +985,6 @@ pro ps_kcube, file_struct, sim = sim, fix_sim_input = fix_sim_input, $
       sigma2_cube2[*,*,i] = sigma2_cube2[*,*,i]*(conv_factor[i])^2.*4.
     endif
   endfor
-
 
   ;; divide data by sqrt(window_int) and sigma2 by window_int
   data_cube1 = data_cube1 / sqrt(window_int[0])
