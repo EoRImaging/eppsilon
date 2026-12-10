@@ -930,43 +930,47 @@ pro ps_kcube, file_struct, sim = sim, fix_sim_input = fix_sim_input, $
   if tag_exist(file_struct, 'beam_int') then begin
     print, 'window integral from obs.primary_beam_sq_area: ' + $
       number_formatter(window_int_beam_obs[0], format='(e10.4)')
-  endif
 
-  if tag_exist(file_struct, 'beam_int') then begin
+    ; use the value from the obs structure if it's available.
     window_int = window_int_beam_obs
   endif
 
   if n_elements(window_int) eq 0 then begin
-    if ps_options.allow_beam_approx then begin
-      print, 'WARNING: beam integral not in obs structure, using a less good approximation'
-    endif else begin
-      message, 'Beam integral not in obs structure. To use a less good ' + $
-        'approximation instead, set keyword allow_beam_approx=1'
-    endelse
-  endif else begin
-    if min(window_int) eq 0 then begin
-      if ps_options.allow_beam_approx then begin
-        print, 'WARNING: beam integral in obs structure is zero, using a less good approximation'
-        undefine, window_int
-      endif else begin
-        message, 'Beam integral in obs structure is zero. To use a less good ' + $
-          'approximation instead, set keyword allow_beam_approx=1'
-      endelse
-    endif
-  endelse
+    err_str = "not in obs structure"
+  endif else if min(window_int) eq 0 then begin
+    err_str = "in obs structure is zero"
+    undefine, window_int
+  endif else if max(~finite(window_int)) eq 1 then begin
+    err_str = "in obs structure is not all finite"
+    undefine, window_int
+  endif
 
   if n_elements(window_int) eq 0 then begin
+    if ps_options.allow_beam_approx then begin
+      print, "WARNING: beam integral " + err_str + ", using a less good approximation"
+    endif else begin
+      message, "Beam integral " + err_str + ". To use a less good " + $
+        "approximation instead, set keyword allow_beam_approx=1"
+    endelse
+
+    ; next try to use the beam cube if available and nonzero and finite
     if tag_exist(file_struct, 'beam_savefile') then begin
       window_int = window_int_beam
-      if min(window_int) eq 0 then print, 'WARNING: beam cube is zero, using a ' + $
-        'less good approximation'
-    endif
+      if min(window_int) eq 0 then begin
+        print, "WARNING: beam cube is zero, using a less good approximation"
+      endif else if max(~finite(window_int)) eq 1 then begin
+        print, "WARNING: beam cube is not all finite, using a less good approximation"
+      endif
+    endif else begin
+      print, "WARNING: No beam cube available, using a less good approximation"
+    endelse
   endif
-  if (n_elements(window_int) eq 0 or min(window_int) eq 0) then window_int = window_int_k
+  ; finally fall back to the integral based on the variances. Least good approx.
+  ; can't be all zero because zero variances would have been caught already.
+  if n_elements(window_int) eq 0 then window_int = window_int_k
 
-  wh_not_finite = where(~finite(window_int), count_not_finite)
-  if count_not_finite gt 0 then begin
-    message, 'some window integrals are not finite'
+  if max(~finite(window_int)) eq 1 then begin
+    message, 'window integrals are not all finite'
   endif
 
   ;; get sigma^2 into Jy^2
